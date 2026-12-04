@@ -50,10 +50,22 @@ void main() {
   testWidgets('tuần: 4 cột, mỗi khối rộng 1/4 vùng ngày', (tester) async {
     await pump(tester, TimetableMode.week);
 
-    // Vùng ngày = 800 - 40 (cột giờ) - 2 * 34 (nút chuyển tuần), chia 4 ngày
-    const colW = (800 - 40 - 68) / 4;
+    // Vùng ngày = 800 - 40 (cột giờ), chia 4 ngày. Nút chuyển tuần đè lên hai
+    // đầu thanh tên thứ nên không ăn vào bề rộng cột.
+    const colW = (800 - 40) / 4;
     final size = tester.getSize(find.byKey(const ValueKey('ev_1')));
     expect(size.width, closeTo(colW - 4, 0.5)); // trừ lề 2 mỗi bên
+  });
+
+  testWidgets('tuần: lưới chạm sát mép phải, không thừa khoảng trắng', (
+    tester,
+  ) async {
+    await pump(tester, TimetableMode.week);
+
+    // Cột thứ Năm (ngày thứ 4) phải kết thúc đúng mép phải màn hình
+    final block = tester.getRect(find.byKey(const ValueKey('ev_1')));
+    final colW = (800 - 40) / 4;
+    expect(block.left - 2 + colW * 4, closeTo(800, 0.5)); // trừ lề 2 của khối
   });
 
   testWidgets('ngày: khối thụt vào, không chạm viền', (tester) async {
@@ -93,20 +105,24 @@ void main() {
     expect(header.center.dx, closeTo(block.center.dx, 1.0));
   });
 
-  testWidgets('tuần: nút mũi tên sang tuần sau đúng 7 ngày', (tester) async {
+  testWidgets('tuần: vuốt mạnh chỉ sang một mốc, không nhảy qua tuần khác', (
+    tester,
+  ) async {
     DateTime? anchor;
     await pump(tester, TimetableMode.week, onAnchorChanged: (d) => anchor = d);
 
-    await tester.tap(find.byTooltip('Tuần sau'));
+    // Vuốt rất mạnh sang trái: quán tính đủ xa để vượt nhiều tuần, nhưng mỗi
+    // lần chỉ được dừng ở mốc kế tiếp (thứ Năm cùng tuần).
+    await tester.fling(
+      find.byType(CalendarTimetable),
+      const Offset(-400, 0),
+      4000,
+    );
     await tester.pumpAndSettle();
-    expect(anchor, monday.add(const Duration(days: 7)));
-
-    await tester.tap(find.byTooltip('Tuần trước'));
-    await tester.pumpAndSettle();
-    expect(anchor, monday);
+    expect(anchor, monday.add(const Duration(days: 3)));
   });
 
-  testWidgets('chạm ô trống tạo lịch nháp đúng giờ', (tester) async {
+  testWidgets('tuần: chạm ô trống tạo lịch nháp đúng giờ', (tester) async {
     await pump(tester, TimetableMode.week);
 
     // Ngay dưới khối có sẵn là ô trống kế tiếp, cùng cột

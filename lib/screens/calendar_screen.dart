@@ -34,6 +34,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     setState(() => _selectedDay = _dateOnly(DateTime.now()));
   }
 
+  // Chuyển sang tuần trước/sau: dịch đúng 7 ngày nên giữ nguyên thứ đang xem
+  void _shiftWeek(int dir) {
+    setState(() {
+      _selectedDay = _selectedDay.add(Duration(days: 7 * dir));
+    });
+  }
+
   Future<void> _jumpToDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -128,6 +135,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
       appBar: AppBar(
         title: const Text('Lịch'),
         actions: [
+          if (_mode == CalendarMode.week) ...[
+            IconButton(
+              icon: const Icon(Icons.chevron_left),
+              tooltip: 'Tuần trước',
+              onPressed: () => _shiftWeek(-1),
+            ),
+            IconButton(
+              icon: const Icon(Icons.chevron_right),
+              tooltip: 'Tuần sau',
+              onPressed: () => _shiftWeek(1),
+            ),
+          ],
           IconButton(
             icon: const Icon(Icons.event_repeat),
             tooltip: 'Dời lịch hàng loạt',

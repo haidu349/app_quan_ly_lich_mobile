@@ -77,7 +77,6 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
   static const double _edgeZone = 28; // vùng mép trái/phải để lật trang
   static const int _lastMinute = 24 * 60 - 1; // 23:59
   static const int _daysVisible = 4; // số ngày hiện cùng lúc ở chế độ tuần
-  static const double _arrowW = 34; // nút chuyển tuần ở hai đầu hàng tên thứ
   static const double _blockInset = 12; // lề hai bên của khối lịch ở chế độ ngày
   static final int _dayCount = dayNumber(DateTime(2100, 12, 31)) + 1;
 
@@ -130,10 +129,6 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
 
   double get _inset => _isWeek ? 2 : _blockInset; // lề hai bên khối lịch
 
-  // Vùng ngày (không gồm cột giờ và hai nút chuyển tuần); hàng tên thứ và
-  // bảng giờ phải dùng cùng vùng này để các cột thẳng trục với nhau.
-  double get _bodyLeft => _gutter + (_isWeek ? _arrowW : 0);
-  double get _bodyRight => _isWeek ? _arrowW : 0;
   // Trang mở đầu để ngày [d] nằm trong khung nhìn (chế độ tuần: từ thứ Hai)
   int _pageShowing(DateTime d) {
     final n = clampInt(dayNumber(d), 0, _dayCount - 1);
@@ -142,17 +137,6 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     return n - base >= _daysVisible ? n - _daysVisible + 1 : base;
   }
   int _firstDayNumber(int page) => page;
-
-  // Chuyển sang tuần trước/sau: dịch đúng 7 ngày nên giữ nguyên thứ đang xem
-  void _shiftWeek(int dir) {
-    final target = clampInt(_page + 7 * dir, 0, _dayCount - 1);
-    if (target == _page) return;
-    _pages.animateToPage(
-      target,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-    );
-  }
 
   // ---------- Vòng đời ----------
 
@@ -465,7 +449,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     if (a == null) return;
     final pf = _pageFloat;
     final n = dayNumber(a.start);
-    final left = _bodyLeft + _xOf(n, pf);
+    final left = _gutter + _xOf(n, pf);
     final top = _topFor(a.start.hour * 60 + a.start.minute);
     final dur = a.end.difference(a.start).inMinutes;
     _moveSize = Size(
@@ -633,7 +617,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
 
     var dir = 0;
     if (edges && _armed) {
-      if (local.dx < _bodyLeft + _edgeZone) {
+      if (local.dx < _gutter + _edgeZone) {
         dir = -1;
       } else if (local.dx > w - _edgeZone) {
         dir = 1;
@@ -710,7 +694,6 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       child: Row(
         children: [
           const SizedBox(width: _gutter),
-          if (_isWeek) _weekArrow(Icons.chevron_left, -1, 'Tuần trước'),
           Expanded(
             child: LayoutBuilder(
               builder: (context, c) {
@@ -746,21 +729,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
               },
             ),
           ),
-          if (_isWeek) _weekArrow(Icons.chevron_right, 1, 'Tuần sau'),
         ],
-      ),
-    );
-  }
-
-  // Nút chuyển tuần ở hai đầu thanh tên thứ
-  Widget _weekArrow(IconData icon, int dir, String tip) {
-    return SizedBox(
-      width: _arrowW,
-      child: IconButton(
-        icon: Icon(icon, size: 20),
-        tooltip: tip,
-        padding: EdgeInsets.zero,
-        onPressed: () => _shiftWeek(dir),
       ),
     );
   }
@@ -840,7 +809,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       key: _viewportKey,
       child: LayoutBuilder(
         builder: (context, c) {
-          _bodyW = math.max(1.0, c.maxWidth - _bodyLeft - _bodyRight);
+          _bodyW = math.max(1.0, c.maxWidth - _gutter);
           _colW = _bodyW / (_isWeek ? _daysVisible : 1);
           if (c.hasBoundedHeight) _viewportH = c.maxHeight;
 
@@ -854,8 +823,8 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
                 children: [
                   ..._hourGrid(lineColor),
                   Positioned(
-                    left: _bodyLeft,
-                    right: _bodyRight,
+                    left: _gutter,
+                    right: 0,
                     top: 0,
                     bottom: 0,
                     child: PageView.builder(
@@ -889,8 +858,8 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       for (var h = 0; h <= 24; h++) ...[
         Positioned(
           top: h * _hourHeight,
-          left: _bodyLeft,
-          right: _bodyRight,
+          left: _gutter,
+          right: 0,
           height: 1,
           child: ColoredBox(color: lineColor),
         ),
@@ -898,7 +867,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
           Positioned(
             top: h * _hourHeight - 7,
             left: 0,
-            width: _bodyLeft - 4,
+            width: _gutter - 4,
             height: 14,
             child: Align(
               alignment: Alignment.centerRight,
@@ -1097,8 +1066,8 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
 
   Widget _buildActiveLayer(ColorScheme scheme) {
     return Positioned(
-      left: _bodyLeft,
-      right: _bodyRight,
+      left: _gutter,
+      right: 0,
       top: 0,
       bottom: 0,
       child: ClipRect(
@@ -1405,6 +1374,14 @@ class _WeekSnapPhysics extends ScrollPhysics {
     return (n - monday >= 3 ? monday + 3 : monday) * dayW;
   }
 
+  // Mốc kế tiếp (dir > 0) hoặc mốc trước đó (dir < 0) tính từ mốc [cur]
+  static double _nextStop(double cur, double dayW, int dir) {
+    final n = (cur / dayW).round();
+    final monday = n - (dateOfDayNumber(n).weekday - 1);
+    if (dir > 0) return (n == monday ? monday + 3 : monday + 7) * dayW;
+    return (n == monday + 3 ? monday : monday - 4) * dayW;
+  }
+
   @override
   Simulation? createBallisticSimulation(
     ScrollMetrics position,
@@ -1417,25 +1394,22 @@ class _WeekSnapPhysics extends ScrollPhysics {
 
     final tolerance = toleranceFor(position);
 
-    // Chỗ khối sẽ dừng nếu không có mốc khựng: chạy hết quán tính
-    var landing = position.pixels;
-    if (velocity.abs() >= tolerance.velocity) {
-      final fling = ClampingScrollSimulation(
-        position: position.pixels,
-        velocity: velocity,
-        tolerance: tolerance,
-      );
-      var t = 0.0;
-      while (!fling.isDone(t) && t < 3) {
-        t += 1 / 60;
-      }
-      landing = fling.x(t);
-    }
+    // Mốc đang đứng và mốc kế bên theo hướng vuốt
+    final here = _stopFor(position.pixels, dayW);
+    final dir = velocity > 0 ? 1 : -1;
 
-    final target = _stopFor(landing, dayW).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
+    // Chỗ sẽ tới nếu không có mốc khựng: vuốt mạnh chạy hết quán tính
+    final landing = velocity.abs() >= tolerance.velocity
+        ? _landing(position.pixels, velocity, tolerance)
+        : position.pixels;
+
+    // Bám mốc gần nơi dừng, nhưng không bao giờ vượt quá MỘT mốc: vuốt mạnh
+    // cũng không lướt qua tuần khác mà bỏ mất điểm khựng.
+    var target = _stopFor(landing, dayW);
+    final next = _nextStop(here, dayW, dir);
+    if (dir > 0 ? target > next : target < next) target = next;
+
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
     if (velocity.abs() < tolerance.velocity &&
         (target - position.pixels).abs() < 0.5) {
       return null;
@@ -1447,6 +1421,24 @@ class _WeekSnapPhysics extends ScrollPhysics {
       velocity,
       tolerance: tolerance,
     );
+  }
+
+  // Chỗ khối sẽ dừng nếu không có mốc khựng: chạy hết quán tính
+  static double _landing(
+    double pixels,
+    double velocity,
+    Tolerance tolerance,
+  ) {
+    final fling = ClampingScrollSimulation(
+      position: pixels,
+      velocity: velocity,
+      tolerance: tolerance,
+    );
+    var t = 0.0;
+    while (!fling.isDone(t) && t < 3) {
+      t += 1 / 60;
+    }
+    return fling.x(t);
   }
 }
 
