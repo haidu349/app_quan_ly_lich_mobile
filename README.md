@@ -1,12 +1,12 @@
 # Quản lý công việc theo lịch biểu cá nhân
 
-Ứng dụng di động (Flutter, đích chính là Android) quản lý lịch cá nhân: xem lịch dạng bảng giờ Ngày/Tuần/Tháng, kéo thả để dời, nhập từ Excel, nhắc lịch mỗi sáng, thống kê và sao lưu dữ liệu.
+Ứng dụng di động (Flutter, đích chính là Android) quản lý lịch cá nhân: xem lịch dạng bảng giờ Ngày/Tuần, kéo thả để dời, nhập từ Excel, nhắc lịch mỗi sáng, thống kê và sao lưu dữ liệu.
 
 ## 1. Tính năng
 
 | Nhóm | Chức năng |
 | ---- | --------- |
-| Lịch | Bảng giờ Ngày/Tuần, lưới Tháng; chạm ô trống để tạo lịch 1 giờ; chọn một lịch rồi kéo để dời, giãn để đổi độ dài; vuốt để đổi trang |
+| Lịch | Bảng giờ Ngày/Tuần (tuần hiện 4 ngày, cuộn ngang xem các ngày còn lại); chạm ô trống để tạo lịch 1 giờ; chọn một lịch rồi kéo để dời, giãn để đổi độ dài; vuốt để đổi trang |
 | Danh sách | Danh sách sự kiện theo ngày, ẩn lịch đã qua, chọn nhiều để xóa hàng loạt |
 | Sự kiện | Tên, giờ bắt đầu/kết thúc, người tổ chức, địa điểm, ghi chú, nhãn màu; cảnh báo trùng giờ và gợi ý khung giờ trống |
 | Nhãn | Thêm, đổi tên, đổi màu, xóa nhãn |
@@ -37,7 +37,7 @@ Vào **Cài đặt**, mục **Dữ liệu**:
 ## 2. Công nghệ
 
 - Flutter 3.47.8 (stable), Dart 3.13.7
-- `provider` (một `ChangeNotifier` duy nhất: `AppData`), `sqflite` + `path` (SQLite), `table_calendar`
+- `provider` (một `ChangeNotifier` duy nhất: `AppData`), `sqflite` + `path` (SQLite)
 - `excel` + `file_picker` (nhập Excel, ghi/đọc file sao lưu)
 - `flutter_local_notifications` + `timezone` (nhắc lịch)
 
@@ -97,10 +97,6 @@ flutter analyze                  # kiểm tra lỗi và cảnh báo
 flutter test                     # chạy unit test
 flutter build apk --release      # build/app/outputs/flutter-apk/app-release.apk
 ```
-
-Đưa file APK lên mục **Releases** của GitHub, không commit vào repo.
-
-## 8. Lưu ý
 
 - **Thông báo 06:00**: một số hãng máy (realme, Oppo, Xiaomi, Samsung...) chặn thông báo hẹn giờ khi app bị tối ưu pin. Hãy cấp quyền thông báo và tắt tối ưu pin cho app. Trong Cài đặt có nút gửi thông báo thử.
 - **Xóa hàng loạt** ở tab Danh sách không hoàn tác được.

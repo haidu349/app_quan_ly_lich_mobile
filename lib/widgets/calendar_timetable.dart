@@ -70,12 +70,15 @@ class CalendarTimetable extends StatefulWidget {
 }
 
 class _CalendarTimetableState extends State<CalendarTimetable> {
-  static const double _hourHeight = 56; // chiều cao một giờ (một ô)
+  static const double _hourHeight = 64; // chiều cao một giờ (một ô)
   static const double _gutter = 40; // cột ghi giờ bên trái
   static const double _minBlockHeight = 20;
   static const double _handleZone = 30; // vùng chạm của chấm tròn
   static const double _edgeZone = 28; // vùng mép trái/phải để lật trang
   static const int _lastMinute = 24 * 60 - 1; // 23:59
+  static const int _daysVisible = 4; // số ngày hiện cùng lúc ở chế độ tuần
+  static const double _blockInset = 12; // lề hai bên của khối lịch ở chế độ ngày
+  static final int _dayCount = dayNumber(DateTime(2100, 12, 31)) + 1;
 
   late final PageController _pages;
   late final ScrollController _vScroll;
@@ -120,18 +123,32 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
   List<Event>? _conflictCache;
 
   bool get _isWeek => widget.mode == TimetableMode.week;
-  int get _cols => _isWeek ? 7 : 1;
+  // Mỗi trang là một ngày: chế độ tuần chỉ khác chế độ ngày ở bề rộng cột,
+  // nên khung nhìn thấy [_daysVisible] ngày và cuộn ngang tự do qua các ngày khác.
+  static const int _cols = 1;
 
-  int _pageFor(DateTime d) => pageOfDay(d, week: _isWeek);
-  int _firstDayNumber(int page) => firstDayNumberOfPage(page, week: _isWeek);
+  double get _inset => _isWeek ? 2 : _blockInset; // lề hai bên khối lịch
+
+  // Trang mở đầu để ngày [d] nằm trong khung nhìn (chế độ tuần: từ thứ Hai)
+  int _pageShowing(DateTime d) {
+    final n = clampInt(dayNumber(d), 0, _dayCount - 1);
+    if (!_isWeek) return n;
+    final base = math.max(0, n - (d.weekday - 1));
+    return n - base >= _daysVisible ? n - _daysVisible + 1 : base;
+  }
+
+  int _firstDayNumber(int page) => page;
 
   // ---------- Vòng đời ----------
 
   @override
   void initState() {
     super.initState();
-    _page = _pageFor(widget.anchorDay);
-    _pages = PageController(initialPage: _page);
+    _page = _pageShowing(widget.anchorDay);
+    _pages = PageController(
+      initialPage: _page,
+      viewportFraction: _isWeek ? 1 / _daysVisible : 1,
+    );
     final hour = DateTime.now().hour;
     _vScroll = ScrollController(
       initialScrollOffset: math.max(0, hour - 1) * _hourHeight,
@@ -144,9 +161,15 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
   void didUpdateWidget(covariant CalendarTimetable oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Bên ngoài đổi ngày (bấm lưới tháng, chọn ngày...) thì chuyển trang theo
-    final target = _pageFor(widget.anchorDay);
-    if (target != _page && _pages.hasClients) {
+    // Bên ngoài đổi ngày (chọn ngày, nút hôm nay...) thì chuyển trang theo.
+    // Chế độ tuần chỉ nhảy khi ngày mới nằm ngoài khung nhìn, để không giật
+    // khung nhìn khi người dùng đang cuộn ngang.
+    final n = dayNumber(widget.anchorDay);
+    final target = _pageShowing(widget.anchorDay);
+    final needJump = _isWeek
+        ? (n < _page || n > _page + _daysVisible - 1)
+        : (target != _page);
+    if (needJump && _pages.hasClients) {
       if (_active != null) {
         _active = null;
         _notifySelection();
@@ -264,23 +287,20 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     final startMin = e.start.hour * 60 + e.start.minute;
     final durMin = e.end.difference(e.start).inMinutes;
     final subW = _colW / pl.columns;
-    final left = col * _colW + pl.column * subW + 1;
-    final width = math.max(8.0, subW - 2);
+    final left = col * _colW + pl.column * subW + _inset;
+    final width = math.max(8.0, subW - 2 * _inset);
     final top = _topFor(startMin);
     final height = math.max(_minBlockHeight, durMin / 60 * _hourHeight - 1);
     return Rect.fromLTWH(left, top, width, height);
   }
 
+  // Vị trí ngang của ngày [n] trong khung nhìn, với [pf] là trang đang cuộn tới
+  double _xOf(int n, double pf) => (n - pf) * _colW + _inset;
+
   void _onPageChanged(int p) {
     _page = p;
     if (_jumping) return;
-    final first = dateOfDayNumber(_firstDayNumber(p));
-    DateTime anchor = first;
-    if (_isWeek) {
-      final off = widget.anchorDay.weekday - 1; // giữ nguyên thứ trong tuần
-      anchor = DateTime(first.year, first.month, first.day + off);
-    }
-    widget.onAnchorChanged(anchor);
+    widget.onAnchorChanged(dateOfDayNumber(_firstDayNumber(p)));
   }
 
   // ---------- Chạm vào trang ----------
@@ -289,13 +309,20 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     final col = clampInt((local.dx / _colW).floor(), 0, _cols - 1);
     final n = _firstDayNumber(p) + col;
 
-    // Chạm trúng lịch nào không
+    // Chạm trúng lịch nào không (tính cả lề hai bên của khối)
     Event? hit;
     final list = byDay[n];
     if (list != null) {
       final placed = layoutDay(list);
       for (var i = placed.length - 1; i >= 0; i--) {
-        if (_blockRect(placed[i], col).contains(local)) {
+        final r = _blockRect(placed[i], col);
+        final wide = Rect.fromLTRB(
+          r.left - _inset,
+          r.top,
+          r.right + _inset,
+          r.bottom,
+        );
+        if (wide.contains(local)) {
           hit = placed[i].event;
           break;
         }
@@ -423,11 +450,11 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     if (a == null) return;
     final pf = _pageFloat;
     final n = dayNumber(a.start);
-    final left = _gutter + n * _colW - pf * _bodyW + 1;
+    final left = _gutter + _xOf(n, pf);
     final top = _topFor(a.start.hour * 60 + a.start.minute);
     final dur = a.end.difference(a.start).inMinutes;
     _moveSize = Size(
-      math.max(8.0, _colW - 2),
+      math.max(8.0, _colW - 2 * _inset),
       math.max(_minBlockHeight, dur / 60 * _hourHeight - 1),
     );
     _grab = _localOf(_moveDown) - Offset(left, top);
@@ -449,7 +476,8 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     double pf,
   ) {
     final centerX = relLeft + _moveSize.width / 2;
-    final absDay = math.max(0, ((pf * _bodyW + centerX) / _colW).floor());
+    // Tâm khối luôn rơi vào giữa cột nên lề hai bên đã triệt tiêu khi chia cột
+    final absDay = math.max(0, ((pf * _colW + centerX) / _colW).floor());
     final minute = clampInt(
       snapMinute(top / _hourHeight * 60),
       0,
@@ -656,9 +684,12 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     );
   }
 
-  // ----- Hàng tên thứ và ngày, trượt theo các trang -----
+  // ----- Hàng tên thứ và ngày, cuộn theo bảng -----
 
   Widget _buildHeaderBar(ColorScheme scheme) {
+    final today = _dateOnly(DateTime.now());
+    final selected = _dateOnly(widget.anchorDay);
+    final visible = _isWeek ? _daysVisible : 1;
     return SizedBox(
       height: 58,
       child: Row(
@@ -667,7 +698,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, c) {
-                final w = c.maxWidth;
+                final colW = c.maxWidth / visible;
                 return ClipRect(
                   child: AnimatedBuilder(
                     animation: _pages,
@@ -676,14 +707,20 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
                       final lo = pf.floor();
                       return Stack(
                         children: [
-                          for (final p in [lo, lo + 1])
-                            if (p >= 0)
+                          // Vẽ thêm một ô mỗi bên để không hở khi đang cuộn
+                          for (var n = lo - 1; n <= lo + visible; n++)
+                            if (n >= 0 && n < _dayCount)
                               Positioned(
-                                left: (p - pf) * w,
+                                left: (n - pf) * colW,
                                 top: 0,
                                 bottom: 0,
-                                width: w,
-                                child: _headerPage(p, scheme),
+                                width: colW,
+                                child: _headerCell(
+                                  dateOfDayNumber(n),
+                                  today,
+                                  selected,
+                                  scheme,
+                                ),
                               ),
                         ],
                       );
@@ -695,25 +732,6 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _headerPage(int p, ColorScheme scheme) {
-    final today = _dateOnly(DateTime.now());
-    final selected = _dateOnly(widget.anchorDay);
-    final first = _firstDayNumber(p);
-    return Row(
-      children: [
-        for (var i = 0; i < _cols; i++)
-          Expanded(
-            child: _headerCell(
-              dateOfDayNumber(first + i),
-              today,
-              selected,
-              scheme,
-            ),
-          ),
-      ],
     );
   }
 
@@ -793,7 +811,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       child: LayoutBuilder(
         builder: (context, c) {
           _bodyW = math.max(1.0, c.maxWidth - _gutter);
-          _colW = _bodyW / _cols;
+          _colW = _bodyW / (_isWeek ? _daysVisible : 1);
           if (c.hasBoundedHeight) _viewportH = c.maxHeight;
 
           return SingleChildScrollView(
@@ -812,10 +830,13 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
                     bottom: 0,
                     child: PageView.builder(
                       controller: _pages,
-                      // Đang chọn khối thì tắt vuốt ngang; bỏ chọn là vuốt lại được
+                      // Cuộn ngang tự do (không bắt dừng đúng ngày); đang chọn
+                      // khối thì tắt để kéo khối không bị cuộn cướp
+                      pageSnapping: !_isWeek,
+                      padEnds: false,
                       physics: _active != null
                           ? const NeverScrollableScrollPhysics()
-                          : const PageScrollPhysics(),
+                          : const ClampingScrollPhysics(),
                       onPageChanged: _onPageChanged,
                       itemBuilder: (context, p) => _buildPage(p, byDay),
                     ),
@@ -868,6 +889,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     final nowMin = now.hour * 60 + now.minute;
     final children = <Widget>[];
 
+    // Mỗi trang là một ngày: đường kẻ dọc hai bên cột
     for (var i = 0; i <= _cols; i++) {
       children.add(
         Positioned(
@@ -910,6 +932,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
                 end: e.end,
                 height: rect.height,
                 base: widget.colorOf(e),
+                location: e.location,
                 past: widget.isPast(e),
                 conflict: widget.hasConflict(e) && !widget.isPast(e),
               ),
@@ -967,6 +990,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     required DateTime end,
     required double height,
     required Color base,
+    String location = '',
     bool past = false,
     bool conflict = false,
     bool selected = false,
@@ -975,9 +999,14 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     final scheme = Theme.of(context).colorScheme;
     final c = past ? Colors.grey : base;
     final fg = c.computeLuminance() > 0.55 ? Colors.black87 : Colors.white;
-    final lines = math.max(1, ((height - 6) / 12).floor());
-    // Giờ đã có ở cột bên trái; chỉ hiện khi đang kéo/chọn để thấy giờ mới
-    final showTime = (dragging || selected) && height >= 40;
+    final fontSize = _isWeek ? 10.0 : 12.0;
+    final lines = math.max(1, ((height - 6) / (fontSize * 1.2)).floor());
+    // Chế độ ngày rộng nên luôn hiện giờ và địa điểm; chế độ tuần cột hẹp nên
+    // chỉ hiện giờ khi khối đang chọn hoặc đang kéo
+    final showTime = _isWeek
+        ? ((dragging || selected) && height >= 40)
+        : height >= 28;
+    final showLocation = !_isWeek && location.isNotEmpty && lines >= 3;
 
     Border? border;
     if (conflict) {
@@ -986,8 +1015,10 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       border = Border.all(color: scheme.onSurface, width: 2);
     }
 
+    final sub = TextStyle(fontSize: fontSize - 1.5, fontWeight: FontWeight.normal);
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(3, 2, 3, 2),
+      padding: EdgeInsets.fromLTRB(_isWeek ? 3 : 8, 2, _isWeek ? 3 : 8, 2),
       decoration: BoxDecoration(
         color: c.withValues(
           alpha: (dragging || selected) ? 0.95 : (past ? 0.75 : 0.88),
@@ -1011,19 +1042,18 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
             if (showTime)
               TextSpan(
                 text: '\n${formatTimeRange(start, end)}',
-                style: const TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.normal,
-                ),
+                style: sub,
               ),
+            if (showLocation)
+              TextSpan(text: '\n$location', style: sub),
           ],
         ),
         maxLines: lines,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: fg,
-          fontSize: 10,
-          height: 1.15,
+          fontSize: fontSize,
+          height: 1.2,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -1055,11 +1085,11 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
     if (a == null) return const SizedBox.shrink();
     final pf = _pageFloat;
     final dur = a.end.difference(a.start).inMinutes;
-    final width = math.max(8.0, _colW - 2);
+    final width = math.max(8.0, _colW - 2 * _inset);
     final height = math.max(_minBlockHeight, dur / 60 * _hourHeight - 1);
     final n = dayNumber(a.start);
 
-    var left = n * _colW - pf * _bodyW + 1;
+    var left = _xOf(n, pf);
     var top = _topFor(a.start.hour * 60 + a.start.minute);
     var shownStart = a.start;
     var shownEnd = a.end;
@@ -1076,7 +1106,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
       // Ô đích đã làm tròn: nơi khối sẽ nằm khi thả tay
       extras.add(
         Positioned(
-          left: t.absDay * _colW - pf * _bodyW + 1,
+          left: _xOf(t.absDay, pf),
           top: _topFor(t.minute),
           width: width,
           height: height,
@@ -1109,6 +1139,7 @@ class _CalendarTimetableState extends State<CalendarTimetable> {
         end: shownEnd,
         height: height,
         base: base,
+        location: src?.location ?? '',
         conflict: conflict,
         selected: true,
         dragging: _moving,
