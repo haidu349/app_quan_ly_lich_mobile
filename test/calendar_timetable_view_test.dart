@@ -47,11 +47,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('tuần: 4 cột, mỗi khối rộng 1/4 bề rộng', (tester) async {
+  testWidgets('tuần: 4 cột, mỗi khối rộng 1/4 vùng ngày', (tester) async {
     await pump(tester, TimetableMode.week);
 
-    // Bề rộng cột = (800 - 40 cột giờ) / 4 ngày
-    const colW = (800 - 40) / 4;
+    // Vùng ngày = 800 - 40 (cột giờ) - 2 * 34 (nút chuyển tuần), chia 4 ngày
+    const colW = (800 - 40 - 68) / 4;
     final size = tester.getSize(find.byKey(const ValueKey('ev_1')));
     expect(size.width, closeTo(colW - 4, 0.5)); // trừ lề 2 mỗi bên
   });
@@ -64,16 +64,46 @@ void main() {
     expect(rect.right, lessThan(800 - 8)); // không chạm mép phải
   });
 
-  testWidgets('tuần: cuộn ngang đổi ngày đang xem', (tester) async {
+  testWidgets('tuần: kéo chưa qua mốc thì quay lại, qua mốc thì sang', (
+    tester,
+  ) async {
     DateTime? anchor;
     await pump(tester, TimetableMode.week, onAnchorChanged: (d) => anchor = d);
     expect(anchor, isNull); // chưa cuộn thì không báo
 
-    await tester.drag(find.byType(CalendarTimetable), const Offset(-200, 0));
+    // Kéo 1 ngày thì khựng về mốc cũ (thứ Hai)
+    await tester.drag(find.byType(CalendarTimetable), const Offset(-170, 0));
     await tester.pumpAndSettle();
+    expect(anchor, monday);
 
-    expect(anchor, isNotNull);
-    expect(anchor!.isAfter(monday), isTrue);
+    // Kéo 3 ngày thì tới mốc thứ Năm của cùng tuần
+    await tester.drag(find.byType(CalendarTimetable), const Offset(-520, 0));
+    await tester.pumpAndSettle();
+    expect(anchor, monday.add(const Duration(days: 3)));
+  });
+
+  testWidgets('tuần: cột hàng tên thứ thẳng trục với cột trong bảng', (
+    tester,
+  ) async {
+    await pump(tester, TimetableMode.week);
+
+    final block = tester.getRect(find.byKey(const ValueKey('ev_1')));
+    // Tên thứ của cùng ngày (thứ Hai) phải nằm trên cùng cột với khối lịch
+    final header = tester.getRect(find.text('Th 2'));
+    expect(header.center.dx, closeTo(block.center.dx, 1.0));
+  });
+
+  testWidgets('tuần: nút mũi tên sang tuần sau đúng 7 ngày', (tester) async {
+    DateTime? anchor;
+    await pump(tester, TimetableMode.week, onAnchorChanged: (d) => anchor = d);
+
+    await tester.tap(find.byTooltip('Tuần sau'));
+    await tester.pumpAndSettle();
+    expect(anchor, monday.add(const Duration(days: 7)));
+
+    await tester.tap(find.byTooltip('Tuần trước'));
+    await tester.pumpAndSettle();
+    expect(anchor, monday);
   });
 
   testWidgets('chạm ô trống tạo lịch nháp đúng giờ', (tester) async {
